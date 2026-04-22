@@ -58,6 +58,11 @@ const API_BASE = window.__GT_API_BASE__ || '/api';
 let apiReady = false;
 let apiStatus = 'offline';
 let apiHealth = null;
+function getAuthToken(){return localStorage.getItem('gt_token')||'';}
+function setSession(user,token){
+  localStorage.setItem('gt_me',JSON.stringify(user));
+  if(token)localStorage.setItem('gt_token',token);
+}
 
 function syncBadgeHtml() {
   const labels = {
@@ -81,8 +86,13 @@ function setSyncStatus(status) {
 }
 
 async function apiFetch(path, options = {}) {
+  const token=getAuthToken();
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    },
     ...options,
   });
   const body = await res.json().catch(() => ({}));
@@ -150,6 +160,10 @@ async function loginUserOnServer(id, password) {
   if (!apiReady) return null;
   return apiFetch('/auth/login', { method: 'POST', body: JSON.stringify({ id, password }) });
 }
+async function loginAdminOnServer(password, code) {
+  if (!apiReady) return null;
+  return apiFetch('/auth/admin-login', { method: 'POST', body: JSON.stringify({ password, code }) });
+}
 async function createBookingOnServer(booking) {
   if (!apiReady) return null;
   return apiFetch('/bookings', { method: 'POST', body: JSON.stringify({ data: booking }) });
@@ -165,9 +179,40 @@ function saveUsers(u){localStorage.setItem('gt_users',JSON.stringify(u));persist
 function getAllBookings(){return JSON.parse(localStorage.getItem('gt_bookings')||'[]');}
 function saveAllBookings(b){localStorage.setItem('gt_bookings',JSON.stringify(b));persistToApi('bookings', b);}
 function currentUser(){return JSON.parse(localStorage.getItem('gt_me')||'null');}
+function polishInterfaceCopy(){
+  const setText=(selector,text)=>{const el=document.querySelector(selector);if(el)el.textContent=text;};
+  setText('.nav-logo-text small','Reliable routes across South India');
+  setText('.hero-badge','Live routes, secure seats, simple booking');
+  setText('.hero-title','Reserve your bus seat with confidence');
+  setText('.hero-sub','Search trusted operators, pick your seat, and keep every ticket in one clean dashboard.');
+  setText('#busListTitle','Available buses today');
+  setText('#bodyLogin .auth-title','Welcome back');
+  setText('#bodyLogin .auth-sub','Sign in to manage tickets, payments, and profile details.');
+  setText('#bodyRegister .auth-title','Create your account');
+  setText('#bodyRegister .auth-sub','Save passenger details and book faster next time.');
+  setText('.auth-logo-name','Godavari Travels');
+  const searchBtn=document.querySelector('.btn-search-main');
+  if(searchBtn)searchBtn.textContent='Search buses';
+  const loginBtn=document.querySelector('#bodyLogin .btn-auth-submit');
+  if(loginBtn)loginBtn.textContent='Login';
+  const registerBtn=document.querySelector('#bodyRegister .btn-auth-submit');
+  if(registerBtn)registerBtn.textContent='Create account';
+  if(!document.querySelector('.whatsapp-fab')){
+    const link=document.createElement('a');
+    link.className='whatsapp-fab';
+    link.href='https://wa.me/917396023506';
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    link.setAttribute('aria-label','Chat on WhatsApp');
+    link.title='Chat on WhatsApp';
+    link.innerHTML='<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16.02 3.2A12.74 12.74 0 0 0 5.03 22.4L3.4 28.8l6.55-1.55A12.73 12.73 0 1 0 16.02 3.2Zm0 2.3a10.43 10.43 0 1 1-5.3 19.4l-.43-.25-3.77.9.94-3.66-.28-.45A10.43 10.43 0 0 1 16.02 5.5Zm-4.04 5.46c-.23 0-.6.08-.91.43-.31.34-1.2 1.17-1.2 2.86 0 1.68 1.23 3.31 1.4 3.54.17.23 2.37 3.8 5.87 5.18 2.91 1.15 3.5.92 4.13.86.64-.06 2.05-.84 2.34-1.65.29-.8.29-1.5.2-1.64-.08-.14-.31-.23-.65-.4-.34-.17-2.05-1.01-2.36-1.12-.32-.12-.55-.17-.78.17-.23.34-.9 1.12-1.1 1.35-.2.23-.4.26-.74.09-.34-.17-1.44-.53-2.75-1.7-1.02-.9-1.7-2.02-1.9-2.36-.2-.34-.02-.52.15-.69.15-.15.34-.4.51-.6.17-.2.23-.34.34-.57.12-.23.06-.43-.03-.6-.08-.17-.78-1.88-1.07-2.57-.28-.67-.57-.58-.78-.59h-.67Z"/></svg>';
+    document.body.appendChild(link);
+  }
+}
 
 // ─── INIT ────────────────────────────────
 window.addEventListener('load',async()=>{
+  polishInterfaceCopy();
   await hydrateFromApi();
   // Always re-seed B001 with test price
   if(!localStorage.getItem('gt_buses')){saveBuses(DEFAULT_BUSES);}
@@ -215,12 +260,12 @@ function renderNav(){
   if(!u){
     nm.innerHTML=`${syncBadgeHtml()}<button class="nav-btn nav-btn-ghost" onclick="gotoPage('authPage')">Login</button><button class="nav-btn nav-btn-gold" onclick="gotoPage('authPage')">Sign Up</button>`;
   } else if(u.isAdmin){
-    nm.innerHTML=`${syncBadgeHtml()}<button class="nav-btn nav-btn-ghost" onclick="gotoPage('adminPage')">⚙️ Admin</button><span class="nav-welcome">Hi, Admin</span><button class="nav-btn nav-btn-ghost" onclick="doLogout()">Logout</button>`;
+    nm.innerHTML=`${syncBadgeHtml()}<button class="nav-btn nav-btn-ghost" onclick="gotoPage('adminPage')">Admin</button><span class="nav-welcome">Hi, Admin</span><button class="nav-btn nav-btn-ghost" onclick="doLogout()">Logout</button>`;
   } else {
     const avatarHtml=u.photo
       ?`<img src="${u.photo}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:2px solid var(--gold);cursor:pointer" onclick="gotoPage('profilePage')" title="My Profile">`
       :`<div onclick="gotoPage('profilePage')" style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--gold),var(--teal));display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer;border:2px solid var(--gold);flex-shrink:0" title="My Profile">${u.name.charAt(0).toUpperCase()}</div>`;
-    nm.innerHTML=`${syncBadgeHtml()}<button class="nav-btn nav-btn-ghost" onclick="gotoPage('ticketsPage')">🎟 My Tickets</button><button class="nav-btn nav-btn-ghost" onclick="gotoPage('profilePage')">👤 Profile</button><span class="nav-welcome">Hi, ${u.name.split(' ')[0]}</span>${avatarHtml}<button class="nav-btn nav-btn-ghost" onclick="doLogout()">Logout</button>`;
+    nm.innerHTML=`${syncBadgeHtml()}<button class="nav-btn nav-btn-ghost" onclick="gotoPage('ticketsPage')">My Tickets</button><button class="nav-btn nav-btn-ghost" onclick="gotoPage('profilePage')">Profile</button><span class="nav-welcome">Hi, ${u.name.split(' ')[0]}</span>${avatarHtml}<button class="nav-btn nav-btn-ghost" onclick="doLogout()">Logout</button>`;
   }
 }
 
@@ -910,7 +955,7 @@ async function doRegister(){
     users[email]=result?.user||user;
     if(apiReady)localStorage.setItem('gt_users',JSON.stringify(users));
     else saveUsers(users);
-    localStorage.setItem('gt_me',JSON.stringify(users[email]));
+    setSession(users[email],result?.token);
   }catch(err){
     showMsg('regMsg',err.message||'Registration failed');
     return;
@@ -921,19 +966,31 @@ async function doRegister(){
 async function doLogin(){
   const id=$('liId').value.trim().toLowerCase(),pwd=$('liPwd').value;
   if(id==='admin'){
-    if(pwd!=='admin123'){showMsg('loginMsg','Invalid admin password');return;}
     const code=$('adminCode').value.trim();
-    if(code!==ADMIN_CODE){showMsg('loginMsg','Invalid admin verification code');return;}
     if(!checkCaptcha('login')){showMsg('loginMsg','Wrong CAPTCHA');genCaptcha('login');return;}
-    const admin={name:'Administrator',email:'admin',isAdmin:true};
-    localStorage.setItem('gt_me',JSON.stringify(admin));
+    let admin={name:'Administrator',email:'admin',isAdmin:true};
+    let token=null;
+    if(apiReady){
+      try{
+        const result=await loginAdminOnServer(pwd,code);
+        admin=result.user;token=result.token;
+      }catch(err){
+        showMsg('loginMsg',err.message||'Invalid admin credentials');
+        return;
+      }
+    }else{
+      if(pwd!=='admin123'){showMsg('loginMsg','Invalid admin password');return;}
+      if(code!==ADMIN_CODE){showMsg('loginMsg','Invalid admin verification code');return;}
+      localStorage.removeItem('gt_token');
+    }
+    setSession(admin,token);
     renderNav();showPage('adminPage');renderAdmin();return;
   }
   if(!checkCaptcha('login')){showMsg('loginMsg','Wrong CAPTCHA answer');genCaptcha('login');return;}
   if(apiReady){
     try{
       const result=await loginUserOnServer(id,pwd);
-      localStorage.setItem('gt_me',JSON.stringify(result.user));
+      setSession(result.user,result.token);
       const users=getUsers();
       users[result.user.email]=result.user;
       localStorage.setItem('gt_users',JSON.stringify(users));
@@ -948,10 +1005,11 @@ async function doLogin(){
   const user=users[id]||Object.values(users).find(u=>u.phone===id);
   if(!user||user.password!==pwd){showMsg('loginMsg','Invalid credentials');return;}
   if(user.blocked){showMsg('loginMsg','Your account has been blocked. Contact support.');return;}
-  localStorage.setItem('gt_me',JSON.stringify(user));
+  localStorage.removeItem('gt_token');
+  setSession(user);
   renderNav();showPage('homePage');toast('Welcome back, '+user.name.split(' ')[0]+'! 👋');
 }
-function doLogout(){localStorage.removeItem('gt_me');renderNav();showPage('homePage');toast('Logged out. See you soon!');}
+function doLogout(){localStorage.removeItem('gt_me');localStorage.removeItem('gt_token');renderNav();showPage('homePage');toast('Logged out. See you soon!');}
 function forgotPwd(){
   const id=prompt('Enter your registered Email or Phone:');if(!id)return;
   const users=getUsers();const key=Object.keys(users).find(k=>k===id.toLowerCase()||users[k].phone===id);

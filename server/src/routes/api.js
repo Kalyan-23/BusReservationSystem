@@ -1,10 +1,15 @@
 import { Router } from 'express';
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import Bus from '../models/Bus.js';
 import User from '../models/User.js';
 import Booking from '../models/Booking.js';
 
 const router = Router();
+const jwtSecret = process.env.JWT_SECRET || 'dev-only-change-this-jwt-secret';
+const jwtExpiresIn = process.env.JWT_EXPIRES_IN || '7d';
+const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
+const adminCode = process.env.ADMIN_CODE || 'GODA@2025';
 
 function badRequest(message) {
   const err = new Error(message);
@@ -15,6 +20,52 @@ function badRequest(message) {
 function publicUser(data = {}) {
   const { password, passwordHash, ...user } = data;
   return user;
+}
+
+function createToken(user) {
+  return jwt.sign(
+    {
+      sub: user.email,
+      email: user.email,
+      name: user.name,
+      isAdmin: Boolean(user.isAdmin),
+    },
+    jwtSecret,
+    { expiresIn: jwtExpiresIn }
+  );
+}
+
+async function requireAuth(req, _res, next) {
+  try {
+    const [scheme, token] = String(req.headers.authorization || '').split(' ');
+    if (scheme !== 'Bearer' || !token) {
+      const err = new Error('Authentication token is required.');
+      err.status = 401;
+      throw err;
+    }
+
+    const payload = jwt.verify(token, jwtSecret);
+    if (payload.isAdmin) {
+      req.auth = {
+        ...payload,
+        user: { name: payload.name, email: payload.email, isAdmin: true },
+      };
+      return next();
+    }
+
+    const user = await User.findOne({ email: payload.email }).lean();
+    if (!user || user.blocked) {
+      const err = new Error(user?.blocked ? 'Your account has been blocked. Contact support.' : 'User not found.');
+      err.status = 401;
+      throw err;
+    }
+
+    req.auth = { ...payload, user: user.data };
+    next();
+  } catch (err) {
+    if (!err.status) err.status = 401;
+    next(err);
+  }
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -283,7 +334,7 @@ router.post('/auth/register', async (req, res, next) => {
       passwordHash: hashPassword(data.password),
     };
     const user = await User.create(userDocFromData(data.email, userData));
-    res.status(201).json({ ok: true, user: user.data });
+    res.status(201).json({ ok: true, user: user.data, token: createToken(user.data) });
   } catch (err) {
     next(err);
   }
@@ -302,10 +353,27 @@ router.post('/auth/login', async (req, res, next) => {
       throw badRequest(user?.blocked ? 'Your account has been blocked. Contact support.' : 'Invalid credentials.');
     }
 
-    res.json({ ok: true, user: user.data });
+    res.json({ ok: true, user: user.data, token: createToken(user.data) });
   } catch (err) {
     next(err);
   }
+});
+
+router.post('/auth/admin-login', (req, res, next) => {
+  try {
+    const password = String(req.body.password || '');
+    const code = String(req.body.code || '');
+    if (password !== adminPassword || code !== adminCode) throw badRequest('Invalid admin credentials.');
+
+    const admin = { name: 'Administrator', email: 'admin', isAdmin: true };
+    res.json({ ok: true, user: admin, token: createToken(admin) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/auth/me', requireAuth, (req, res) => {
+  res.json({ ok: true, user: req.auth.user });
 });
 
 router.put('/bookings/sync', async (req, res, next) => {
@@ -321,9 +389,10 @@ router.put('/bookings/sync', async (req, res, next) => {
   }
 });
 
-router.post('/bookings', async (req, res, next) => {
+router.post('/bookings', requireAuth, async (req, res, next) => {
   try {
     const data = req.body.data && typeof req.body.data === 'object' ? req.body.data : req.body;
+    if (data.userId !== req.auth.email) throw badRequest('Booking user does not match the authenticated account.');
     validateBookings([data]);
     await assertSeatsAvailable(data);
     const booking = await Booking.findOneAndUpdate(
@@ -346,7 +415,7 @@ router.post('/bookings', async (req, res, next) => {
   }
 });
 
-router.patch('/bookings/:id/status', async (req, res, next) => {
+router.patch('/bookings/:id/status', requireAuth, async (req, res, next) => {
   try {
     const status = String(req.body.status || '').trim();
     if (!['Active', 'PendingApproval', 'Cancelled'].includes(status)) {
@@ -359,6 +428,7 @@ router.patch('/bookings/:id/status', async (req, res, next) => {
       err.status = 404;
       throw err;
     }
+    if (!req.auth.isAdmin && booking.userId !== req.auth.email) throw badRequest('You can only update your own bookings.');
 
     const timestampField = status === 'Active' ? 'approvedAt' : status === 'Cancelled' ? 'cancelledAt' : null;
     booking.status = status;

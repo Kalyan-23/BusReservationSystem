@@ -476,6 +476,40 @@ body::before{content:'';position:fixed;inset:0;background-image:url("data:image/
 .chat-send{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--teal),var(--teal2));border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;flex-shrink:0;box-shadow:0 4px 12px rgba(0,212,170,0.3);}
 .chat-send:hover{transform:scale(1.05);}
 .chat-send svg{width:16px;height:16px;color:#001a15;}
+.whatsapp-fab{
+  position:fixed;
+  right:33px;
+  bottom:106px;
+  z-index:3999;
+  width:56px;
+  height:56px;
+  border-radius:50%;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  color:white;
+  background:#25d366;
+  border:2px solid rgba(255,255,255,0.16);
+  text-decoration:none;
+  box-shadow:0 14px 30px rgba(0,0,0,0.28);
+  transition:transform .2s ease,box-shadow .2s ease,background .2s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.whatsapp-fab:hover{
+  transform:translateY(-2px);
+  background:#20c55a;
+  box-shadow:0 18px 36px rgba(0,0,0,0.34);
+}
+.whatsapp-fab:focus-visible{
+  outline:none;
+  box-shadow:0 0 0 4px rgba(37,211,102,0.22),0 18px 36px rgba(0,0,0,0.34);
+}
+.whatsapp-fab svg{
+  width:28px;
+  height:28px;
+  display:block;
+  flex-shrink:0;
+}
 
 @keyframes utrShake{0%,100%{transform:translateX(0);}20%{transform:translateX(-8px);}40%{transform:translateX(8px);}60%{transform:translateX(-6px);}80%{transform:translateX(6px);}}
 
@@ -614,6 +648,9 @@ body::before{content:'';position:fixed;inset:0;background-image:url("data:image/
   .admin-nav-item{white-space:nowrap;flex-shrink:0;width:auto;padding:10px 14px;}
   .sync-pill{display:none;}
   .chatbot-panel{right:12px;left:12px;width:auto;}
+  .chatbot-fab{right:16px;bottom:22px;width:56px;height:56px;}
+  .whatsapp-fab{right:19px;bottom:90px;width:50px;height:50px;}
+  .whatsapp-fab svg{width:24px;height:24px;}
   .pf-grid{grid-template-columns:1fr;}
   #toast{left:16px;right:16px;transform:translateY(80px);white-space:normal;}
   #toast.show{transform:translateY(0);}
@@ -624,4 +661,286 @@ body::before{content:'';position:fixed;inset:0;background-image:url("data:image/
   .admin-form-grid{grid-template-columns:1fr;}
   .hero-stats{gap:24px;}
   .otp-digit{width:38px;height:48px;font-size:18px;}
+}
+
+/* Human-built polish: calmer, travel-first interface */
+:root{
+  --bg:#08111d;
+  --bg2:#101a27;
+  --bg3:#172231;
+  --bg4:#213044;
+  --card:rgba(255,255,255,0.045);
+  --card-border:rgba(255,255,255,0.1);
+  --gold:#f0b35a;
+  --gold2:#ffd37d;
+  --teal:#23b6a7;
+  --teal2:#159a8e;
+  --blue:#5a8fdc;
+  --pink:#d85c7f;
+  --green:#53d18a;
+  --red:#ef6a62;
+  --purple:#8e7cc3;
+  --text:#f3f5f7;
+  --text2:rgba(243,245,247,0.72);
+  --text3:rgba(243,245,247,0.48);
+  --radius:8px;
+  --shadow:0 18px 48px rgba(0,0,0,0.38);
+  --glow-gold:none;
+  --glow-teal:none;
+}
+body{
+  background:#08111d;
+  color:var(--text);
+}
+body::before,.grid-bg,.orb{
+  display:none;
+}
+#nav{
+  height:72px;
+  padding:0 32px;
+  background:rgba(8,17,29,0.92);
+  border-bottom:1px solid rgba(255,255,255,0.08);
+  box-shadow:0 8px 24px rgba(0,0,0,0.18);
+}
+#nav::after{
+  display:none;
+}
+.nav-logo-icon,.auth-logo-icon{
+  border-radius:8px;
+  background:#f0b35a;
+  color:#08111d;
+  box-shadow:none;
+}
+.nav-logo-text{
+  letter-spacing:0;
+}
+.nav-logo-text small{
+  letter-spacing:.6px;
+  text-transform:none;
+  color:var(--text3);
+}
+.page{
+  padding-top:72px;
+}
+.nav-btn,.filter-tab,.btn-book,.btn-search-main,.btn-auth-submit,.btn-save-profile,.btn-add-bus,.btn-proceed-pay,.btn-verify-otp,.btn-success-ok{
+  border-radius:8px;
+  box-shadow:none;
+  letter-spacing:0;
+}
+.nav-btn:hover,.btn-book:hover,.btn-search-main:hover,.btn-auth-submit:hover,.btn-save-profile:hover,.btn-proceed-pay:hover,.btn-verify-otp:hover{
+  transform:translateY(-1px);
+}
+.nav-btn-gold,.filter-tab.active,.btn-auth-submit,.btn-save-profile,.btn-add-bus{
+  background:#f0b35a;
+  color:#10110d;
+}
+.btn-search-main,.chatbot-fab,.chat-send,.btn-verify-otp,.btn-approve{
+  background:#23b6a7;
+  color:#041c18;
+}
+.btn-book,.btn-proceed-pay{
+  background:#d85c7f;
+}
+.hero{
+  min-height:calc(100vh - 72px);
+  align-items:flex-start;
+  justify-content:flex-end;
+  padding:92px max(22px,calc((100vw - 1120px)/2)) 54px;
+  overflow:hidden;
+  background:
+    linear-gradient(90deg,rgba(8,17,29,0.96) 0%,rgba(8,17,29,0.88) 35%,rgba(8,17,29,0.45) 68%,rgba(8,17,29,0.2) 100%),
+    linear-gradient(0deg,rgba(8,17,29,1) 0%,rgba(8,17,29,0.1) 42%),
+    url('/assets/bus-hero.png') center right / cover no-repeat;
+}
+.hero-badge{
+  background:rgba(255,255,255,0.08);
+  border:1px solid rgba(255,255,255,0.12);
+  color:var(--text2);
+  letter-spacing:.8px;
+  margin-bottom:18px;
+}
+.hero-title{
+  max-width:680px;
+  text-align:left;
+  line-height:1.04;
+  letter-spacing:0;
+  margin-bottom:18px;
+}
+.hero-title .accent{
+  background:none;
+  -webkit-text-fill-color:var(--gold);
+  color:var(--gold);
+}
+.hero-sub{
+  max-width:560px;
+  text-align:left;
+  margin-bottom:30px;
+  color:rgba(243,245,247,0.78);
+}
+.hero-stats{
+  gap:12px;
+  justify-content:flex-start;
+  margin-bottom:28px;
+}
+.hero-stat{
+  min-width:112px;
+  text-align:left;
+  padding:13px 15px;
+  background:rgba(255,255,255,0.08);
+  border:1px solid rgba(255,255,255,0.12);
+  border-radius:8px;
+  backdrop-filter:blur(12px);
+}
+.hero-stat-num{
+  font-size:24px;
+  background:none;
+  -webkit-text-fill-color:var(--text);
+  color:var(--text);
+}
+.hero-stat-label{
+  letter-spacing:.5px;
+  text-transform:none;
+  color:var(--text3);
+}
+.search-box{
+  max-width:900px;
+  background:rgba(16,26,39,0.94);
+  border:1px solid rgba(255,255,255,0.12);
+  border-radius:8px;
+  box-shadow:0 18px 50px rgba(0,0,0,0.34);
+  backdrop-filter:blur(18px);
+}
+.search-route-row,.field-input,.auth-inp,.profile-inp,.admin-inp,.captcha-box,.filter-strip,.profile-tabs{
+  border-radius:8px;
+}
+.search-field label,.field-wrap label,.field-g label,.profile-label{
+  letter-spacing:.7px;
+  color:var(--text3);
+}
+.buses-section{
+  max-width:1120px;
+  padding-top:54px;
+}
+.section-title{
+  letter-spacing:0;
+}
+.bus-card,.auth-card,.profile-card,.stat-card,.ticket-card,.admin-table-card,.add-bus-card,.revenue-chart,.chatbot-panel,.confirm-box,.success-box,.seat-modal,.payment-modal{
+  border-radius:8px;
+  background:#172231;
+  border-color:rgba(255,255,255,0.1);
+  box-shadow:0 12px 32px rgba(0,0,0,0.24);
+}
+.bus-card::before{
+  display:none;
+}
+.bus-card:hover,.ticket-card:hover,.stat-card:hover{
+  border-color:rgba(240,179,90,0.32);
+  box-shadow:0 16px 36px rgba(0,0,0,0.28);
+}
+.bc-city,.auth-title,.profile-name,.admin-page-header h2,.seat-modal-title,.payment-title,.success-title,.confirm-title{
+  letter-spacing:0;
+}
+.bc-chip{
+  border-radius:8px;
+  background:rgba(255,255,255,0.05);
+}
+.bc-price{
+  background:none;
+  -webkit-text-fill-color:var(--gold);
+  color:var(--gold);
+}
+.bc-type-badge,.profile-badge,.user-status-badge{
+  border-radius:6px;
+}
+.sync-pill{
+  border-radius:8px;
+}
+.auth-logo{
+  margin-bottom:18px;
+}
+.auth-card{
+  overflow:hidden;
+}
+.auth-sub{
+  color:var(--text2);
+}
+.chatbot-fab{
+  box-shadow:0 12px 28px rgba(0,0,0,0.28);
+  animation:none;
+}
+.chat-header,.payment-header{
+  background:rgba(255,255,255,0.04);
+}
+.chat-header-info small{
+  color:var(--text3);
+}
+.chat-avatar{
+  background:#23b6a7;
+  box-shadow:none;
+}
+.data-table th{
+  letter-spacing:.6px;
+}
+@media(max-width:768px){
+  #nav{
+    height:auto;
+    min-height:66px;
+    padding:10px 16px;
+    gap:10px;
+  }
+  .page{
+    padding-top:66px;
+  }
+  .nav-logo-text small{
+    display:none;
+  }
+  .hero{
+    min-height:calc(100vh - 66px);
+    padding:76px 16px 34px;
+    background:
+      linear-gradient(180deg,rgba(8,17,29,0.72) 0%,rgba(8,17,29,0.94) 48%,#08111d 100%),
+      url('/assets/bus-hero.png') center top / cover no-repeat;
+  }
+  .hero-title,.hero-sub{
+    text-align:left;
+  }
+  .hero-stats{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    width:100%;
+  }
+  .hero-stat{
+    min-width:0;
+  }
+  .search-box{
+    padding:18px;
+    width:100%;
+  }
+  .search-route-row{
+    margin-bottom:14px;
+  }
+  .bc-price-col{
+    align-items:flex-start;
+    text-align:left;
+  }
+  .profile-form-grid,.upm-grid,.stat-mini-row{
+    grid-template-columns:1fr;
+  }
+}
+@media(max-width:480px){
+  .hero-title{
+    font-size:38px;
+  }
+  .hero-stat{
+    padding:11px;
+  }
+  .hero-stat-num{
+    font-size:20px;
+  }
+  .nav-right{
+    gap:6px;
+  }
+  .nav-btn{
+    padding:8px 10px;
+  }
 }
