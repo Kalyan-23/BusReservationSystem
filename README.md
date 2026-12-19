@@ -31,7 +31,7 @@ An existing booking includes seat 12. A second passenger requests that seat on t
 <details>
 <summary><strong>Cancelled</strong> · The passenger changes plans</summary>
 
-**This booking releases seat 12.** The passenger can request it again if no other active or pending reservation holds it. This check happens before writing the booking. Simultaneous submissions still need separate concurrency testing.
+**This booking releases seat 12.** The passenger can request it again if no other active or pending reservation holds it. The preflight check is backed by a unique partial seat index. A conflicting write returns HTTP 409; cancelled tickets release the index entry.
 
 </details>
 
@@ -75,3 +75,34 @@ All paths below use the `/api` prefix. The [Express router](server/src/routes/ap
 </details>
 
 Built by [Kalyan](https://github.com/Kalyan-23).
+
+
+## Server-authoritative reservations
+
+The server validates each passenger seat and departure date and computes the
+fare from the bus timetable. A new booking always starts in PendingApproval;
+the customer cannot approve their own payment or overwrite an existing ticket.
+Only an administrator can mark verified transfers as Active. A transaction
+reference is normalized and checked for uniqueness. This is manual review,
+not a payment-gateway integration.
+
+MongoDB 6.0+ is required for the unique partial multikey seat index. Before using
+an existing demo database, check and resolve any duplicate occupied seats or
+payment references; backfill normalized historical UTR values into utrKey
+where appropriate. The booking endpoint waits for index creation and fails
+closed if conflicting legacy records prevent it. Use a disposable test database
+for integration testing.
+
+Snapshots now redact customer identities and payment details unless the viewer
+owns the booking or is an administrator. Admin sync routes require admin auth;
+the frontend no longer syncs the entire bookings collection. Browsing routes
+can work offline, but sign-in, reservation submission, and changes to booking
+status require a backend response. Set a unique JWT secret (32+ characters)
+and configured admin credentials; never use a demo credential in production.
+
+Run the dependency-free booking policy tests:
+
+```bash
+cd server
+node --test src/routes/bookingPolicy.test.js
+```

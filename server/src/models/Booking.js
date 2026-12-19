@@ -16,6 +16,7 @@ const bookingSchema = new mongoose.Schema(
     total: { type: Number, required: true },
     pricePerSeat: Number,
     utr: { type: String, default: 'N/A', index: true },
+    utrKey: String,
     status: { type: String, required: true, default: 'PendingApproval', index: true },
     bookedAt: Date,
     approvedAt: Date,
@@ -25,5 +26,15 @@ const bookingSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// A compound unique multikey index prevents concurrent overlapping seats.
+bookingSchema.index({busId:1,date:1,'seats.num':1},{
+  unique:true, name:'exclusive_reserved_seat',
+  partialFilterExpression:{status:{$in:['Active','PendingApproval']}}
+});
+bookingSchema.index({utrKey:1},{
+  unique:true,name:'unique_payment_reference',
+  partialFilterExpression:{utrKey:{$type:'string'}}
+});
 
 export default mongoose.model('Booking', bookingSchema);

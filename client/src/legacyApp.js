@@ -1,4 +1,4 @@
-﻿// ═══════════════════════════════════════════════
+// ═══════════════════════════════════════════════
 //  DEFAULT BUSES DATA
 // ═══════════════════════════════════════════════
 const DEFAULT_BUSES = [
@@ -33,7 +33,6 @@ const DEFAULT_BUSES = [
   {id:'B029',name:'Coastal Tours',from:'Mangalore',to:'Kochi',time:'06:30',type:'AC Seater',price:480,distance:360,duration:7,seats:44},
   {id:'B030',name:'Godavari Luxury',from:'Hyderabad',to:'Vijayawada',time:'20:00',type:'AC Sleeper',price:680,distance:280,duration:5,seats:36},
 ];
-const ADMIN_CODE='GODA@2025';
 let selGender='',currentBusId=null,selectedSeats=[],busLayout=null,currentDeck='lower';
 let captchaAnswer={login:null,reg:null};
 let captchaTimers={login:null,reg:null};
@@ -43,17 +42,17 @@ let currentOTP=null,otpTimer=null,pendingBookingData=null;
 // ─── HELPERS ─────────────────────────────
 const $=id=>document.getElementById(id);
 function toast(msg,ok=true){
-  const t=$('toast');t.textContent='';
+  const t=$('toast');if(!t)return;t.textContent='';
   const icon=document.createElement('span');icon.textContent=ok?'✅':'⚠️';
   const txt=document.createElement('span');txt.textContent=msg;
   t.appendChild(icon);t.appendChild(txt);
   t.className='toast show '+(ok?'toast-ok':'toast-err');
   clearTimeout(t._t);t._t=setTimeout(()=>{t.className='toast';},3500);
 }
-function showMsg(id,msg,ok=false){const el=$(id);if(!el)return;el.innerHTML=`<div class="msg ${ok?'msg-ok':'msg-err'}">${msg}</div>`;}
-function uid(){return 'TKT'+Date.now().toString(36).toUpperCase();}
+function showMsg(id,msg,ok=false){const el=$(id);if(!el)return;el.replaceChildren();const message=document.createElement('div');message.className='msg '+(ok?'msg-ok':'msg-err');message.textContent=msg;el.append(message);}
+function uid(){return 'TKT'+crypto.randomUUID().replaceAll('-','').toUpperCase();}
 function fmtDate(d){return new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});}
-function strongPwd(p){return p.length>=6&&/[A-Za-z]/.test(p)&&/\d/.test(p);}
+function strongPwd(p){return p.length>=8&&p.length<=128&&/[A-Za-z]/.test(p)&&/\d/.test(p);}
 const API_BASE = window.__GT_API_BASE__ || '/api';
 let apiReady = false;
 let apiStatus = 'offline';
@@ -104,6 +103,11 @@ async function hydrateFromApi() {
   setSyncStatus('syncing');
   try {
     apiHealth = await apiFetch('/health');
+    if(!apiHealth.ok)throw new Error('Database unavailable.');
+    if(getAuthToken()){
+      try{const me=await apiFetch('/auth/me');localStorage.setItem('gt_me',JSON.stringify(me.user));}
+      catch{localStorage.removeItem('gt_me');localStorage.removeItem('gt_token');}
+    }else{localStorage.removeItem('gt_me');}
     const snapshot = await apiFetch('/snapshot');
     if (Array.isArray(snapshot.buses)) localStorage.setItem('gt_buses', JSON.stringify(snapshot.buses));
     if (snapshot.users && typeof snapshot.users === 'object') localStorage.setItem('gt_users', JSON.stringify(snapshot.users));
@@ -113,6 +117,7 @@ async function hydrateFromApi() {
   } catch (err) {
     apiReady = false;
     apiHealth = null;
+    localStorage.removeItem('gt_users');localStorage.removeItem('gt_bookings');
     setSyncStatus('offline');
     console.warn('Mongo API unavailable; using browser cache.', err);
   }
@@ -129,7 +134,7 @@ async function refreshApiHealth() {
 }
 
 function persistToApi(collection, data) {
-  if (!apiReady) return;
+  if (!apiReady || !currentUser()?.isAdmin || collection==='bookings') return;
   setSyncStatus('syncing');
   apiFetch(`/${collection}/sync`, { method: 'PUT', body: JSON.stringify({ data }) })
     .then(() => {
@@ -153,31 +158,37 @@ async function checkUtrOnServer(utr) {
   }
 }
 async function registerUserOnServer(user) {
-  if (!apiReady) return null;
+  if (!apiReady) throw new Error('Connect to the booking server first.');
   return apiFetch('/auth/register', { method: 'POST', body: JSON.stringify({ data: user }) });
 }
 async function loginUserOnServer(id, password) {
-  if (!apiReady) return null;
+  if (!apiReady) throw new Error('Connect to the booking server first.');
   return apiFetch('/auth/login', { method: 'POST', body: JSON.stringify({ id, password }) });
 }
 async function loginAdminOnServer(password, code) {
-  if (!apiReady) return null;
+  if (!apiReady) throw new Error('Connect to the booking server first.');
   return apiFetch('/auth/admin-login', { method: 'POST', body: JSON.stringify({ password, code }) });
 }
 async function createBookingOnServer(booking) {
-  if (!apiReady) return null;
+  if (!apiReady) throw new Error('Connect to the booking server first.');
   return apiFetch('/bookings', { method: 'POST', body: JSON.stringify({ data: booking }) });
 }
 async function updateBookingStatusOnServer(id, status) {
-  if (!apiReady) return null;
+  if (!apiReady) throw new Error('Connect to the booking server first.');
   return apiFetch(`/bookings/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
 }
 function getBuses(){return JSON.parse(localStorage.getItem('gt_buses')||'[]');}
 function saveBuses(b){localStorage.setItem('gt_buses',JSON.stringify(b));persistToApi('buses', b);}
 function getUsers(){return JSON.parse(localStorage.getItem('gt_users')||'{}');}
-function saveUsers(u){localStorage.setItem('gt_users',JSON.stringify(u));persistToApi('users', u);}
+function saveUsers(u){
+  localStorage.setItem('gt_users',JSON.stringify(u));
+  const me=currentUser();
+  if(me?.isAdmin)persistToApi('users',u);
+  else if(apiReady&&me&&u[me.email])apiFetch('/users/me',{method:'PATCH',body:JSON.stringify({data:u[me.email]})})
+    .catch(err=>{toast(err.message,false);hydrateFromApi();});
+}
 function getAllBookings(){return JSON.parse(localStorage.getItem('gt_bookings')||'[]');}
-function saveAllBookings(b){localStorage.setItem('gt_bookings',JSON.stringify(b));persistToApi('bookings', b);}
+function saveAllBookings(b){localStorage.setItem('gt_bookings',JSON.stringify(b));}
 function currentUser(){return JSON.parse(localStorage.getItem('gt_me')||'null');}
 function polishInterfaceCopy(){
   const setText=(selector,text)=>{const el=document.querySelector(selector);if(el)el.textContent=text;};
@@ -308,9 +319,9 @@ function renderBuses(buses){
   if(!buses.length){
     grid.innerHTML=`<div class="empty-state"><div class="empty-icon">🔍</div><div style="font-size:18px;font-weight:600;color:var(--text2);margin-bottom:8px">No buses found</div><div>Try a different route or date</div></div>`;return;
   }
-  const bookedMap=getAllBookings().filter(b=>b.status==='Active').reduce((a,b)=>{a[b.busId]=(a[b.busId]||0)+b.seats.length;return a;},{});
+  const bookedMap=getAllBookings().filter(b=>['Active','PendingApproval'].includes(b.status)&&b.date===$('depDate').value).reduce((a,b)=>{a[b.busId]=(a[b.busId]||0)+b.seats.length;return a;},{});
   grid.innerHTML=buses.map((b,i)=>{
-    const taken=bookedMap[b.id]||0,avail=b.seats-taken,pct=Math.round((avail/b.seats)*100);
+    const taken=bookedMap[b.id]||0,avail=Math.max(0,b.seats-taken),pct=Math.round((avail/b.seats)*100);
     const isSleeper=b.type.toLowerCase().includes('sleeper');
     const isAC=b.type.toLowerCase().includes('ac');
     const typeClass=isAC&&isSleeper?'bc-type-ac':isSleeper?'bc-type-sl':isAC?'bc-type-sv':'bc-type-nac';
@@ -387,7 +398,7 @@ function openSeatModal(busId){
   $('seatModalTitle').textContent=`${bus.from} → ${bus.to}`;
   $('seatModalSub').textContent=`${bus.name} · ${bus.type} · ₹${bus.price}/seat`;
   const bookedMap={};
-  getAllBookings().filter(b=>b.busId===busId&&b.status==='Active').flatMap(b=>b.seats).forEach(s=>{bookedMap[s.num]=s.gender||'Other';});
+  getAllBookings().filter(b=>b.busId===busId&&b.date===$('depDate').value&&['Active','PendingApproval'].includes(b.status)).flatMap(b=>b.seats).forEach(s=>{bookedMap[s.num]=s.gender||'Other';});
   busLayout=buildLayout(bus,bookedMap);
   renderDeck();updateSelSummary();
   $('seatModal').classList.add('open');
@@ -649,7 +660,7 @@ async function verifyPayment(){
   if(serverDuplicate?.exists){
     utrEl.style.borderColor='rgba(255,82,82,0.7)';
     utrEl.style.background='rgba(255,82,82,0.04)';
-    $('utrErrorMsg').textContent=`MongoDB already has this Transaction ID for Ticket ${serverDuplicate.ticketId}${serverDuplicate.route?` (${serverDuplicate.route})`:''}`;
+    $('utrErrorMsg').textContent=`This transaction reference has already been submitted.`;
     errDiv.style.display='flex';
     utrEl.style.animation='utrShake .4s ease';
     setTimeout(()=>{utrEl.style.animation='';},450);
@@ -665,9 +676,12 @@ async function verifyPayment(){
 }
 async function confirmBooking(){
   if(!pendingBookingData)return;
+  if(!apiReady||!getAuthToken()){toast('Connect and sign in before booking.',false);return;}
   const booking={...pendingBookingData,id:uid(),utr:pendingBookingData.utr||'N/A',status:'PendingApproval'};
   try{
-    await createBookingOnServer(booking);
+    const result=await createBookingOnServer(booking);
+    if(!result?.booking)throw new Error('Booking was not saved.');
+    Object.assign(booking,result.booking);
   }catch(err){
     toast(err.message||'MongoDB could not save this ticket',false);
     console.warn('Booking API failed',err);
@@ -738,12 +752,15 @@ function renderTickets(){
     </div></div>`;
   }).join('');
 }
+async function changeBookingStatus(id,status){
+  const result=await updateBookingStatusOnServer(id,status);
+  if(!result?.booking)throw new Error('Booking was not updated.');
+  await hydrateFromApi();
+}
 function cancelTicket(id){
-  showConfirm('⚠️','Cancel this Ticket?',`Ticket ${id} will be cancelled. Refund processed in 3-5 days.`,()=>{
-    const allB=getAllBookings();const idx=allB.findIndex(b=>b.id===id);
-    if(idx>-1){allB[idx].status='Cancelled';allB[idx].cancelledAt=new Date().toISOString();}
-    updateBookingStatusOnServer(id,'Cancelled').catch(err=>console.warn('Status API failed',err));
-    saveAllBookings(allB);renderTickets();renderBuses(getBuses());toast('Ticket cancelled. Refund initiated.');
+  showConfirm('⚠️','Cancel this Ticket?',`Ticket ${id} will be cancelled. Contact support regarding payment refunds.`,async()=>{
+    try{await changeBookingStatus(id,'Cancelled');renderTickets();renderBuses(getBuses());toast('Ticket cancelled.');}
+    catch(err){toast(err.message,false);}
   });
 }
 
@@ -945,10 +962,11 @@ async function doRegister(){
   if(age<18){showMsg('regMsg','Age must be 18+');return;}
   if(!/^\d{10}$/.test(phone)){showMsg('regMsg','Phone must be exactly 10 digits');return;}
   if(!email.endsWith('@gmail.com')){showMsg('regMsg','Email must end with @gmail.com');return;}
-  if(!strongPwd(pwd)){showMsg('regMsg','Password: letters + numbers, min 6 chars');return;}
+  if(!strongPwd(pwd)){showMsg('regMsg','Password: letters + numbers, min 8 chars');return;}
   if(!checkCaptcha('reg')){showMsg('regMsg','Wrong CAPTCHA answer');genCaptcha('reg');return;}
   const users=getUsers();
   if(users[email]||Object.values(users).some(u=>u.phone===phone)){showMsg('regMsg','Account already exists');return;}
+  if(!apiReady){showMsg('regMsg','Registration requires the connected server.');return;}
   const user={name,age,phone,email,gender:selGender,password:pwd,bookings:[],blocked:false,joinedAt:new Date().toISOString()};
   try{
     const result=await registerUserOnServer(user);
@@ -956,6 +974,7 @@ async function doRegister(){
     if(apiReady)localStorage.setItem('gt_users',JSON.stringify(users));
     else saveUsers(users);
     setSession(users[email],result?.token);
+    await hydrateFromApi();
   }catch(err){
     showMsg('regMsg',err.message||'Registration failed');
     return;
@@ -979,11 +998,10 @@ async function doLogin(){
         return;
       }
     }else{
-      if(pwd!=='admin123'){showMsg('loginMsg','Invalid admin password');return;}
-      if(code!==ADMIN_CODE){showMsg('loginMsg','Invalid admin verification code');return;}
-      localStorage.removeItem('gt_token');
+      showMsg('loginMsg','Admin access requires the connected server.');return;
     }
     setSession(admin,token);
+    await hydrateFromApi();
     renderNav();showPage('adminPage');renderAdmin();return;
   }
   if(!checkCaptcha('login')){showMsg('loginMsg','Wrong CAPTCHA answer');genCaptcha('login');return;}
@@ -994,6 +1012,7 @@ async function doLogin(){
       const users=getUsers();
       users[result.user.email]=result.user;
       localStorage.setItem('gt_users',JSON.stringify(users));
+      await hydrateFromApi();
       renderNav();showPage('homePage');toast('Welcome back, '+result.user.name.split(' ')[0]+'! 👋');
       return;
     }catch(err){
@@ -1001,34 +1020,11 @@ async function doLogin(){
       return;
     }
   }
-  const users=getUsers();
-  const user=users[id]||Object.values(users).find(u=>u.phone===id);
-  if(!user||user.password!==pwd){showMsg('loginMsg','Invalid credentials');return;}
-  if(user.blocked){showMsg('loginMsg','Your account has been blocked. Contact support.');return;}
-  localStorage.removeItem('gt_token');
-  setSession(user);
-  renderNav();showPage('homePage');toast('Welcome back, '+user.name.split(' ')[0]+'! 👋');
+  showMsg('loginMsg','Sign in requires the connected server.');
 }
-function doLogout(){localStorage.removeItem('gt_me');localStorage.removeItem('gt_token');renderNav();showPage('homePage');toast('Logged out. See you soon!');}
-function forgotPwd(){
-  const id=prompt('Enter your registered Email or Phone:');if(!id)return;
-  const users=getUsers();const key=Object.keys(users).find(k=>k===id.toLowerCase()||users[k].phone===id);
-  if(!key){alert('User not found');return;}
-  const np=prompt('Enter new password (letters+numbers, min 6):');
-  if(!np||!strongPwd(np)){alert('Weak password');return;}
-  users[key].password=np;saveUsers(users);toast('Password updated! Please login.');
-}
-function changeContact(){
-  const id=prompt('Enter current Email or Phone:');if(!id)return;
-  const users=getUsers();const key=Object.keys(users).find(k=>k===id.toLowerCase()||users[k].phone===id);
-  if(!key){alert('User not found');return;}
-  const ne=prompt('New email (@gmail.com):',users[key].email);
-  const np=prompt('New phone (10 digits):',users[key].phone);
-  if(!ne||!ne.endsWith('@gmail.com')||!np||!/^\d{10}$/.test(np)){alert('Invalid details');return;}
-  const user=users[key];delete users[key];
-  user.email=ne.toLowerCase();user.phone=np;users[ne.toLowerCase()]=user;
-  saveUsers(users);toast('Contact updated!');
-}
+async function doLogout(){localStorage.removeItem('gt_me');localStorage.removeItem('gt_token');localStorage.removeItem('gt_users');localStorage.removeItem('gt_bookings');await hydrateFromApi();renderNav();showPage('homePage');toast('Logged out. See you soon!');}
+function forgotPwd(){toast('Contact support to securely reset your password.',false);}
+function changeContact(){toast('Change your phone in your signed-in profile; contact support to change email.',false);}
 
 // ═══════════════════════════════════════════════
 //  ADMIN PANEL
@@ -1080,25 +1076,15 @@ function loadApprovals(){
   </td></tr>`;
 }
 function approvePayment(id){
-  showConfirm('✅','Approve this Payment?',`Confirm payment for Ticket ${id}. The user will see their ticket immediately.`,()=>{
-    const allB=getAllBookings();
-    const idx=allB.findIndex(b=>b.id===id);
-    if(idx>-1){allB[idx].status='Active';allB[idx].approvedAt=new Date().toISOString();}
-    updateBookingStatusOnServer(id,'Active').catch(err=>console.warn('Status API failed',err));
-    saveAllBookings(allB);
-    loadApprovals();loadAdminStats();updateApprovalBadge();
-    toast('Payment approved! Ticket is now active. ✅');
+  showConfirm('✅','Approve this Payment?',`Verify the actual bank transfer before confirming Ticket ${id}.`,async()=>{
+    try{await changeBookingStatus(id,'Active');loadApprovals();loadAdminStats();updateApprovalBadge();toast('Payment marked approved.');}
+    catch(err){toast(err.message,false);}
   });
 }
 function rejectPayment(id){
-  showConfirm('❌','Reject this Payment?',`Ticket ${id} will be cancelled. The user will be notified to contact support.`,()=>{
-    const allB=getAllBookings();
-    const idx=allB.findIndex(b=>b.id===id);
-    if(idx>-1){allB[idx].status='Cancelled';allB[idx].rejectedAt=new Date().toISOString();}
-    updateBookingStatusOnServer(id,'Cancelled').catch(err=>console.warn('Status API failed',err));
-    saveAllBookings(allB);
-    loadApprovals();loadAdminStats();updateApprovalBadge();
-    toast('Payment rejected. Booking cancelled.',false);
+  showConfirm('❌','Reject this Payment?',`Ticket ${id} will be cancelled.`,async()=>{
+    try{await changeBookingStatus(id,'Cancelled');loadApprovals();loadAdminStats();updateApprovalBadge();toast('Booking cancelled.');}
+    catch(err){toast(err.message,false);}
   });
 }
 function loadAdminStats(){
@@ -1372,19 +1358,15 @@ function savePrefs(){
   toast('✅ Preferences saved!');
 }
 
-function changePassword(){
+async function changePassword(){
   const u=currentUser();if(!u||u.isAdmin)return;
-  const current=$('sec-current').value;
-  const newPwd=$('sec-new').value;
-  const confirm=$('sec-confirm').value;
-  const users=getUsers();
-  if(users[u.email].password!==current){showMsg('secMsg','Current password is incorrect',false);return;}
-  if(!strongPwd(newPwd)){showMsg('secMsg','New password must have letters + numbers, min 6 chars',false);return;}
-  if(newPwd!==confirm){showMsg('secMsg','Passwords do not match',false);return;}
-  users[u.email].password=newPwd;saveUsers(users);
-  $('sec-current').value='';$('sec-new').value='';$('sec-confirm').value='';
-  showMsg('secMsg','Password updated successfully!',true);
-  toast('🔒 Password changed!');
+  const current=$('sec-current').value,newPwd=$('sec-new').value,confirm=$('sec-confirm').value;
+  if(!strongPwd(newPwd)||newPwd!==confirm){showMsg('secMsg','Use at least 8 characters and match the confirmation.',false);return;}
+  try{
+    await apiFetch('/users/me/password',{method:'PATCH',body:JSON.stringify({currentPassword:current,newPassword:newPwd})});
+    $('sec-current').value='';$('sec-new').value='';$('sec-confirm').value='';
+    showMsg('secMsg','Password updated successfully!',true);
+  }catch(err){showMsg('secMsg',err.message,false);}
 }
 
 function togglePwd(id,btn){
@@ -1393,15 +1375,7 @@ function togglePwd(id,btn){
   else{inp.type='password';btn.textContent='👁';}
 }
 
-function deleteMyAccount(){
-  showConfirm('⚠️','Delete your account?','All your data and booking history will be permanently removed. This cannot be undone.',()=>{
-    const u=currentUser();
-    const users=getUsers();delete users[u.email];saveUsers(users);
-    localStorage.removeItem('gt_me');
-    renderNav();showPage('homePage');
-    toast('Account deleted.');
-  });
-}
+function deleteMyAccount(){toast('Contact support to request account deletion.',false);}
 
 // Admin view user profile
 function viewUserProfile(email){
@@ -1459,7 +1433,7 @@ const botKB={
   'cancel|refund':'Cancel from "My Tickets" page. Cancellations 24h+ before journey get 90% refund; within 24h get 80%. 💰',
   'otp|qr|payment':'After selecting seats, you\'ll see a QR code. Scan with GPay/PhonePe/Paytm, pay, and enter the 6-digit OTP to confirm! 🔐',
   'pdf|download':'Go to "My Tickets" → click "Download PDF" for a printable ticket. 📄',
-  'admin':'Admin login: use email "admin" + password "admin123" + special code. Admins manage buses, users, bookings, and revenue analytics. ⚙️',
+  'admin':'Admin login requires the configured server password and verification code. Admins manage buses, users, bookings, and revenue analytics. ⚙️',
   'routes|cities':'We cover 5 South Indian states: TN, Karnataka, AP, Telangana, Kerala — with 40+ routes! 🗺️',
   'price|fare|cost':'Fares from ₹180 (short routes) to ₹1200 (long AC Sleeper). Shown per seat on each bus card. 💸',
   'gender|female|male':'Gender-based seating: Male passengers cannot sit next to Female passengers. Adjacent seats are auto-locked for safety. 🔒',
