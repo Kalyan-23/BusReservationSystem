@@ -1,156 +1,77 @@
-# 🚌 Bus Reservation System (MERN Stack)
+<p align="center">
+  <a href="#seat-12"><img width="100%" src=".github/readme/cover.svg" alt="Godavari Travels · Check seat 12"></a>
+</p>
 
-A full-stack Bus Reservation System built using the MERN stack (MongoDB, Express.js, React, Node.js). It allows users to search buses, select seats, and book tickets online with secure authentication and payment validation.
+<p align="center">
+  <a href="#seat-12">Seat 12</a> &nbsp; · &nbsp; <a href="server/data/defaultBuses.js">Route data</a> &nbsp; · &nbsp; <a href="#run-locally">Run locally</a> &nbsp; · &nbsp; <a href="#api-guide">API guide</a>
+</p>
 
----
+**Godavari Travels** is a bus reservation demo built with React, Vite, Express and MongoDB. Search a route, pick seats, then follow a booking through payment review and cancellation.
 
-## 🚀 Features
+## Seat 12
 
-* User Registration & Login (JWT Authentication)
-* Bus Search and Listing
-* Seat Selection with Conflict Checking
-* Ticket Booking & Status Management
-* Payment UTR Duplicate Validation
-* Admin Data Management (Users, Buses, Bookings)
-* System Health & Statistics APIs
-* Automatic Bus Data Seeding
+**Chennai → Bangalore** &nbsp; · &nbsp; SRS Travels &nbsp; · &nbsp; `B002` &nbsp; · &nbsp; 22:30
 
----
+An existing booking includes seat 12. A second passenger requests that seat on the same bus and date. Pick the status of the **first** booking to see how the [availability check](server/src/routes/api.js#L164-L185) responds.
 
-## 🛠️ Tech Stack
+<details>
+<summary><strong>PendingApproval</strong> · The payment reference is still under review</summary>
 
-* **Frontend:** React, Vite
-* **Backend:** Node.js, Express.js
-* **Database:** MongoDB, Mongoose
-* **Authentication:** JWT
+**Seat 12 is held.** The query includes pending bookings, so the next customer must pick a different seat. Try the same number on a different date to see why the date is part of the lookup.
 
----
+</details>
 
-## 📁 Project Structure
+<details>
+<summary><strong>Active</strong> · The first booking is confirmed</summary>
 
-bus/
-├── client/            # React frontend
-│   ├── src/
-│   ├── index.html
-│   └── package.json
-│
-├── server/            # Node.js backend
-│   ├── data/
-│   ├── src/
-│   │   ├── models/
-│   │   ├── routes/
-│   │   ├── index.js
-│   │   └── seed.js
-│   ├── .env.example
-│   └── package.json
-│
-└── README.md
+**Seat 12 is occupied.** The server compares seat numbers with existing bookings. Even one overlap blocks a request for seats 12 and 13 together.
 
----
+</details>
 
-## ⚙️ Prerequisites
+<details>
+<summary><strong>Cancelled</strong> · The passenger changes plans</summary>
 
-* Node.js
-* npm
-* MongoDB (local or cloud)
+**This booking releases seat 12.** The passenger can request it again if no other active or pending reservation holds it. This check happens before writing the booking. Simultaneous submissions still need separate concurrency testing.
 
----
+</details>
 
-## 📦 Installation
+## Run locally
 
-### 1. Clone the repository
+Use Node.js 22.12+ with npm and a local or hosted MongoDB test database.
 
+```sh
 git clone https://github.com/Kalyan-23/BusReservationSystem.git
 cd BusReservationSystem
-
-### 2. Install dependencies
-
 npm run install:all
+```
 
----
+Copy [server/.env.example](server/.env.example) to `server/.env`. Set `MONGODB_URI`, `CLIENT_ORIGIN`, `JWT_SECRET`, `ADMIN_PASSWORD` and `ADMIN_CODE` for your local environment. Keep credentials out of Git.
 
-## 🔑 Environment Variables
+From the repository root, run `npm run dev`. To start just one side, use `npm run client` or `npm run server`.
 
-Create a `.env` file inside the `server` folder:
+| Local address | What to check |
+| --- | --- |
+| `http://localhost:5173` | Search Chennai to Bangalore and look for the 22:30 departure |
+| `http://localhost:5000/api/health` | Check database state and record counts |
 
-cd server
-copy .env.example .env
+The [startup seeder](server/src/seed.js) loads the [example timetable](server/data/defaultBuses.js) only when the buses collection is empty. Use fictional passenger details and test references. The UTR lookup checks for an existing payment reference. It cannot confirm a bank transfer.
 
----
+## API guide
 
-## ▶️ Run the Project
+<details>
+<summary><strong>Expand the endpoint map</strong></summary>
 
-### Run both frontend and backend
+All paths below use the `/api` prefix. The [Express router](server/src/routes/api.js) uses JWT authentication for booking creation, status changes and the current account.
 
-npm run dev
+| Task | Method and path |
+| --- | --- |
+| System status | `GET /health` · `GET /stats` · `GET /snapshot` |
+| Accounts | `POST /auth/register` · `POST /auth/login` · `POST /auth/admin-login` · `GET /auth/me` |
+| Booking | `POST /bookings` · `PATCH /bookings/:id/status` |
+| Reference check | `GET /payments/utr/:utr` |
 
-### Run frontend only
+[React entry point](client/src/App.jsx) · [Client behaviour](client/src/legacyApp.js) · [Booking schema](server/src/models/Booking.js) · [API startup](server/src/index.js)
 
-npm run client
+</details>
 
-### Run backend only
-
-npm run server
-
----
-
-## 🌐 URLs
-
-* Frontend → http://localhost:5173
-* Backend → http://localhost:5000
-* Health Check → http://localhost:5000/api/health
-
----
-
-## 📡 API Endpoints
-
-### System
-
-GET /api/health → Check API status
-GET /api/stats → View statistics
-GET /api/snapshot → Full data snapshot
-
-### Authentication
-
-POST /api/auth/register → Register user
-POST /api/auth/login → Login
-POST /api/auth/admin-login → Admin login
-GET /api/auth/me → Current user
-
-### Bookings
-
-POST /api/bookings → Create booking
-PATCH /api/bookings/:id/status → Update status
-
-### Payments
-
-GET /api/payments/utr/:utr → Check UTR
-
----
-
-## 📝 Notes
-
-* Default bus data is added automatically when the server starts
-* JWT token is required for protected routes
-* `.env` file is not included in GitHub
-* `node_modules` should not be uploaded
-
----
-
-## 🔮 Future Improvements
-
-* Online Payment Integration
-* Seat Layout UI
-* Booking History
-* Notifications (Email/SMS)
-
----
-
-## 👨‍💻 Author
-
-Kalyan
-GitHub: https://github.com/Kalyan-23
-
----
-
-⭐ Star this repository if you like it!
+Built by [Kalyan](https://github.com/Kalyan-23).
