@@ -1,4 +1,6 @@
+import 'dotenv/config';
 import { Router } from 'express';
+import { buildBooking, assertTransition, occupiedOnly, normalizeReference } from './bookingPolicy.js';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import Bus from '../models/Bus.js';
@@ -6,10 +8,11 @@ import User from '../models/User.js';
 import Booking from '../models/Booking.js';
 
 const router = Router();
-const jwtSecret = process.env.JWT_SECRET || 'dev-only-change-this-jwt-secret';
+const jwtSecret = process.env.JWT_SECRET;
+if (!jwtSecret || jwtSecret.length < 32 || jwtSecret.startsWith('replace_')) throw new Error('Set JWT_SECRET to a random secret of at least 32 characters.');
 const jwtExpiresIn = process.env.JWT_EXPIRES_IN || '7d';
-const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
-const adminCode = process.env.ADMIN_CODE || 'GODA@2025';
+const adminPassword = process.env.ADMIN_PASSWORD;
+const adminCode = process.env.ADMIN_CODE;
 
 function badRequest(message) {
   const err = new Error(message);
@@ -44,7 +47,7 @@ async function requireAuth(req, _res, next) {
       throw err;
     }
 
-    const payload = jwt.verify(token, jwtSecret);
+    const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
     if (payload.isAdmin) {
       req.auth = {
         ...payload,
@@ -60,12 +63,20 @@ async function requireAuth(req, _res, next) {
       throw err;
     }
 
-    req.auth = { ...payload, user: user.data };
+    req.auth = { ...payload, isAdmin: false, user: publicUser(user.data) };
     next();
   } catch (err) {
     if (!err.status) err.status = 401;
     next(err);
   }
+}
+
+function requireAdmin(req, _res, next) {
+  if (!req.auth?.isAdmin) return next(Object.assign(new Error('Administrator access required.'), {status:403}));
+  next();
+}
+function optionalAuth(req,res,next) {
+  return req.headers.authorization ? requireAuth(req,res,next) : next();
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -75,7 +86,7 @@ function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
 
 function verifyPassword(password, storedHash = '') {
   const [salt, hash] = storedHash.split(':');
-  if (!salt || !hash) return false;
+  if (!salt || !hash || !/^[0-9a-f]{128}$/i.test(hash)) return false;
   const candidate = crypto.scryptSync(password, salt, 64);
   return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), candidate);
 }
@@ -88,7 +99,7 @@ function validateBuses(buses) {
     }
     if (seen.has(bus.id)) throw badRequest(`Duplicate bus id: ${bus.id}`);
     seen.add(bus.id);
-    if (Number(bus.price) < 0 || Number(bus.seats) <= 0) {
+    if (!Number.isFinite(Number(bus.price)) || Number(bus.price) < 0 || !Number.isInteger(Number(bus.seats)) || Number(bus.seats) <= 0) {
       throw badRequest(`Invalid price or seats for bus ${bus.id}.`);
     }
   }
@@ -152,6 +163,7 @@ function bookingDocFromData(data) {
     total: Number(data.total || 0),
     pricePerSeat: Number(data.pricePerSeat || 0),
     utr: data.utr || 'N/A',
+    utrKey: data.utr && data.utr !== 'N/A' ? normalizeReference(data.utr) : undefined,
     status: data.status || 'PendingApproval',
     bookedAt: data.bookedAt ? new Date(data.bookedAt) : undefined,
     approvedAt: data.approvedAt ? new Date(data.approvedAt) : undefined,
@@ -197,7 +209,7 @@ async function bookingsAsArray() {
   return rows.map((row) => row.data);
 }
 
-router.get('/snapshot', async (_req, res, next) => {
+router.get('/snapshot', optionalAuth, async (req, res, next) => {
   try {
     const [buses, users, bookings] = await Promise.all([
       Bus.find().sort({ id: 1 }).lean(),
@@ -207,15 +219,17 @@ router.get('/snapshot', async (_req, res, next) => {
 
     res.json({
       buses: buses.map(({ _id, __v, createdAt, updatedAt, ...bus }) => bus),
-      users,
-      bookings,
+      users: req.auth?.isAdmin ? Object.fromEntries(Object.entries(users).map(([key,value])=>[key,publicUser(value)]))
+        : req.auth ? {[req.auth.email]:publicUser(req.auth.user)} : {},
+      bookings: bookings.flatMap(b => req.auth?.isAdmin || (req.auth && b.userId === req.auth.email)
+        ? [b] : ['Active','PendingApproval'].includes(b.status) ? [occupiedOnly(b)] : []),
     });
   } catch (err) {
     next(err);
   }
 });
 
-router.get('/stats', async (_req, res, next) => {
+router.get('/stats', requireAuth, requireAdmin, async (_req, res, next) => {
   try {
     const [busCount, userCount, bookings] = await Promise.all([
       Bus.countDocuments(),
@@ -239,7 +253,7 @@ router.get('/stats', async (_req, res, next) => {
   }
 });
 
-router.get('/payments/utr/:utr', async (req, res, next) => {
+router.get('/payments/utr/:utr', requireAuth, async (req, res, next) => {
   try {
     const utr = String(req.params.utr || '').trim().toLowerCase();
     if (!utr || utr === 'n/a') return res.json({ exists: false });
@@ -253,16 +267,14 @@ router.get('/payments/utr/:utr', async (req, res, next) => {
     }).lean();
     res.json({
       exists: Boolean(booking),
-      ticketId: booking?.data?.id || null,
-      route: booking?.data ? `${booking.data.from} → ${booking.data.to}` : null,
-      userName: booking?.data?.userName || null,
+
     });
   } catch (err) {
     next(err);
   }
 });
 
-router.put('/buses/sync', async (req, res, next) => {
+router.put('/buses/sync', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     const buses = Array.isArray(req.body.data) ? req.body.data : [];
     validateBuses(buses);
@@ -274,7 +286,7 @@ router.put('/buses/sync', async (req, res, next) => {
   }
 });
 
-router.put('/users/sync', async (req, res, next) => {
+router.put('/users/sync', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     const users = req.body.data && typeof req.body.data === 'object' ? req.body.data : {};
     validateUsers(users);
@@ -283,42 +295,58 @@ router.put('/users/sync', async (req, res, next) => {
       if (user.passwordHash) acc[user.email] = user.passwordHash;
       return acc;
     }, {});
-    await User.deleteMany({});
+    // Preserve staff-controlled access and existing password hashes during admin updates.
     const docs = Object.entries(users).map(([email, data]) =>
       userDocFromData(email, {
         ...data,
-        passwordHash: data.passwordHash || existingHashes[email] || (data.password ? hashPassword(data.password) : undefined),
+        passwordHash: existingHashes[email],
       })
     );
-    if (docs.length) await User.insertMany(docs);
-    res.json({ ok: true, count: docs.length });
+    if (docs.some(doc=>!doc.passwordHash)) throw badRequest('Register new accounts through the registration endpoint.');
+    if (docs.length) await User.bulkWrite(docs.map(doc=>({updateOne:{filter:{email:doc.email},update:{$set:doc},upsert:false}})));
+    await User.deleteMany({email:{$nin:docs.map(doc=>doc.email)}});
+    res.json({ok:true,count:docs.length});
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/users', async (req, res, next) => {
+router.patch('/users/me', requireAuth, async (req,res,next)=>{
   try {
-    const data = req.body.data && typeof req.body.data === 'object' ? req.body.data : req.body;
-    validateUsers({ [data.email]: data });
-    const existing = await User.findOne({ email: data.email }).lean();
-    if (data.password) data.passwordHash = hashPassword(data.password);
-    else if (existing?.passwordHash) data.passwordHash = existing.passwordHash;
-    const user = await User.findOneAndUpdate(
-      { email: data.email },
-      userDocFromData(data.email, data),
-      { new: true, upsert: true, runValidators: true }
-    ).lean();
-    res.status(201).json({ ok: true, user: user.data });
-  } catch (err) {
-    next(err);
-  }
+    if (req.auth.isAdmin) throw badRequest('Passenger account required.');
+    const user=await User.findOne({email:req.auth.email});
+    if (!user) throw badRequest('User not found.');
+    const data=req.body.data||{};
+    const safe={...user.data};
+    for (const key of ['name','age','phone','gender','emergency','prefs','photo']) {
+      if (data[key] !== undefined) safe[key]=data[key];
+    }
+    validateUsers({[user.email]:safe});
+    if (typeof safe.name !== 'string' || safe.name.length>100 || /[<>]/.test(safe.name) || !/^\d{10}$/.test(safe.phone)) throw badRequest('Invalid profile data.');
+    if (safe.photo && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(safe.photo)) throw badRequest('Select a PNG, JPEG or WebP image.');
+    user.name=safe.name; user.phone=safe.phone; user.age=Number(safe.age)||undefined; user.gender=safe.gender; user.data=publicUser(safe);
+    await user.save();
+    res.json({ok:true,user:user.data});
+  }catch(err){next(err);}
+});
+router.patch('/users/me/password', requireAuth, async(req,res,next)=>{
+  try {
+    const user=await User.findOne({email:req.auth.email});
+    const current=String(req.body.currentPassword||'');
+    const password=String(req.body.newPassword||'');
+    if (!user||!verifyPassword(current,user.passwordHash))throw badRequest('Current password is incorrect.');
+    if(password.length<8||password.length>128||!/[a-z]/i.test(password)||!/\d/.test(password))throw badRequest('Password must be 8–128 characters with letters and digits.');
+    user.passwordHash=hashPassword(password);await user.save();res.json({ok:true});
+  }catch(err){next(err);}
 });
 
 router.post('/auth/register', async (req, res, next) => {
   try {
     const data = req.body.data && typeof req.body.data === 'object' ? req.body.data : req.body;
-    if (!data.password) throw badRequest('Password is required.');
+    if (typeof data.password !== 'string' || data.password.length<8 || data.password.length>128)
+      throw badRequest('Password must be 8–128 characters.');
+    data.email=String(data.email||'').trim().toLowerCase();
+    if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(data.email)||!/^\d{10}$/.test(data.phone)||typeof data.name!=='string'||data.name.length>100||/[<>]/.test(data.name))throw badRequest('Invalid account details.');
     validateUsers({ [data.email]: data });
 
     const existing = await User.findOne({
@@ -327,7 +355,7 @@ router.post('/auth/register', async (req, res, next) => {
     if (existing) throw badRequest('Account already exists.');
 
     const userData = {
-      ...publicUser(data),
+      name:data.name,email:data.email,phone:data.phone,age:Number(data.age)||undefined,gender:data.gender,
       bookings: [],
       blocked: false,
       joinedAt: new Date().toISOString(),
@@ -353,7 +381,7 @@ router.post('/auth/login', async (req, res, next) => {
       throw badRequest(user?.blocked ? 'Your account has been blocked. Contact support.' : 'Invalid credentials.');
     }
 
-    res.json({ ok: true, user: user.data, token: createToken(user.data) });
+    res.json({ ok: true, user: {...publicUser(user.data),isAdmin:false}, token: createToken({...publicUser(user.data),isAdmin:false}) });
   } catch (err) {
     next(err);
   }
@@ -363,7 +391,7 @@ router.post('/auth/admin-login', (req, res, next) => {
   try {
     const password = String(req.body.password || '');
     const code = String(req.body.code || '');
-    if (password !== adminPassword || code !== adminCode) throw badRequest('Invalid admin credentials.');
+    if (!adminPassword || !adminCode || password !== adminPassword || code !== adminCode) throw badRequest('Invalid admin credentials.');
 
     const admin = { name: 'Administrator', email: 'admin', isAdmin: true };
     res.json({ ok: true, user: admin, token: createToken(admin) });
@@ -376,30 +404,16 @@ router.get('/auth/me', requireAuth, (req, res) => {
   res.json({ ok: true, user: req.auth.user });
 });
 
-router.put('/bookings/sync', async (req, res, next) => {
-  try {
-    const bookings = Array.isArray(req.body.data) ? req.body.data : [];
-    validateBookings(bookings);
-    await Booking.deleteMany({});
-    const docs = bookings.map((data) => bookingDocFromData(data));
-    if (docs.length) await Booking.insertMany(docs);
-    res.json({ ok: true, count: docs.length });
-  } catch (err) {
-    next(err);
-  }
-});
-
 router.post('/bookings', requireAuth, async (req, res, next) => {
   try {
-    const data = req.body.data && typeof req.body.data === 'object' ? req.body.data : req.body;
-    if (data.userId !== req.auth.email) throw badRequest('Booking user does not match the authenticated account.');
-    validateBookings([data]);
+    const request = req.body.data && typeof req.body.data === 'object' ? req.body.data : req.body;
+    const bus = await Bus.findOne({id:request.busId}).lean();
+    const data = buildBooking(request,bus,req.auth);
+    await Booking.init(); // Ensure the unique seat/reference indexes exist before writing.
+    const reference = await Booking.findOne({utr: { $regex: '^'+data.utr+'$', $options:'i' }}).lean();
+    if (reference) throw Object.assign(new Error('Payment reference already submitted.'),{status:409});
     await assertSeatsAvailable(data);
-    const booking = await Booking.findOneAndUpdate(
-      { id: data.id },
-      bookingDocFromData(data),
-      { new: true, upsert: true, runValidators: true }
-    ).lean();
+    const booking = await Booking.create(bookingDocFromData(data));
 
     const user = await User.findOne({ email: data.userId });
     if (user) {
@@ -430,23 +444,25 @@ router.patch('/bookings/:id/status', requireAuth, async (req, res, next) => {
     }
     if (!req.auth.isAdmin && booking.userId !== req.auth.email) throw badRequest('You can only update your own bookings.');
 
+    assertTransition(booking.status,status,req.auth.isAdmin);
+    await Booking.init();
     const timestampField = status === 'Active' ? 'approvedAt' : status === 'Cancelled' ? 'cancelledAt' : null;
-    booking.status = status;
-    booking.data = { ...booking.data, status };
-    if (timestampField) {
-      booking[timestampField] = new Date();
-      booking.data[timestampField] = booking[timestampField].toISOString();
-    }
-    await booking.save();
-    res.json({ ok: true, booking: booking.data });
+    const updatedData = { ...booking.data, status };
+    const patch = {status,data:updatedData};
+    if(timestampField){patch[timestampField]=new Date();updatedData[timestampField]=patch[timestampField].toISOString();}
+    const updated = await Booking.findOneAndUpdate({id:booking.id,status:booking.status},{$set:patch},{new:true}).lean();
+    if(!updated)throw Object.assign(new Error('Booking changed; refresh and try again.'),{status:409});
+    res.json({ok:true,booking:updated.data});
   } catch (err) {
     next(err);
   }
 });
 
 router.use((err, _req, res, _next) => {
-  console.error(err);
-  res.status(err.status || 500).json({ error: err.message || 'Server error' });
+  if (err.code === 11000) return res.status(409).json({error:'Seat, ticket or payment reference is already reserved.'});
+  const status = err.status || 500;
+  if (status >= 500) console.error(err.name || 'Server error');
+  res.status(status).json({ error: status >= 500 ? 'Request could not be completed.' : err.message });
 });
 
 export default router;
